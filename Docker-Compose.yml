@@ -266,7 +266,7 @@ services:
       - "11434:11434"
 
   rag-app:
-    profiles: ["rag", "full", "ragdb"]
+    profiles: ["rag", "ragdb"]
     build:
       context: .
       dockerfile: rag_sqlite_app/Dockerfile
@@ -294,6 +294,33 @@ services:
       - RMQ_PASSWORD=${RABBITMQ_PASSWORD:-guest}
     restart: unless-stopped
 
+  rag-pipeline:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: rag_pipeline/Dockerfile
+    container_name: rag
+    volumes:
+      - rag:/app/data
+    depends_on:
+      ollama:
+        condition: service_healthy
+      rmq_broker:
+        condition: service_healthy  
+      standalone:
+        condition: service_healthy
+    networks:
+      - app-network
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+      - MILVUS_HOST=standalone
+      - MILVUS_PORT=19530
+      - RMQ_HOST=rmq_broker
+      - RMQ_PORT=5672
+      - RMQ_USER=${RABBITMQ_USER:-guest}
+      - RMQ_PASSWORD=${RABBITMQ_PASSWORD:-guest}
+    restart: unless-stopped
+
   rag-setup:
     profiles: ["rag", "full", "ragdb"]
     build:
@@ -313,6 +340,7 @@ services:
 volumes:
   ollama_data:
   rag_data:
+  rag:
   rmq_data:
   postgres_data:
   webscraper_data:

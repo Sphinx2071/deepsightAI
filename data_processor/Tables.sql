@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS weather_readings (
     hash_id INT REFERENCES source_hashes(hash_id) ON DELETE CASCADE,
     source_id INT REFERENCES sources(source_id) ON DELETE CASCADE,
     location_id INT REFERENCES locations(location_id) ON DELETE CASCADE,
-    reading_time TIMESTAMP,
+    fc_times TIMESTAMP,
     temperature_2m DECIMAL(5,2),
     apparent_temperature DECIMAL(5,2),
     precipitation_probability DECIMAL(5,2),

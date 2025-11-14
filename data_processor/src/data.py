@@ -182,7 +182,7 @@ def insert_weather_data(source_id, location_id, hash_id, message_data):
         cur = conn.cursor()
         try:
             # Get all the arrays
-            timestamps = message_data.get("date", [])
+            fc_times = message_data.get("fc_hour", [])
             temps = message_data.get("temperature_2m", [])
             apparent_temps = message_data.get("apparent_temperature", [])
             precip_prob = message_data.get("precipitation_probability", [])
@@ -202,7 +202,7 @@ def insert_weather_data(source_id, location_id, hash_id, message_data):
 
             # Determine number of records (use longest array)
             num_records = max(
-                len(timestamps), len(temps), len(precip), 
+                len(fc_times), len(temps), len(precip), 
                 len(pressure_msl), len(wind_speed_10m)
             )
 
@@ -216,19 +216,19 @@ def insert_weather_data(source_id, location_id, hash_id, message_data):
             for i in range(num_records):
                 cur.execute("""
                     INSERT INTO weather_readings (
-                        source_id, location_id, hash_id, reading_time,
+                        source_id, location_id, hash_id, fc_times,
                         temperature_2m, apparent_temperature, precipitation_probability,
                         precipitation, pressure_msl, surface_pressure, visibility,
                         wind_speed_10m, wind_speed_80m, wind_speed_120m, wind_speed_180m,
                         wind_direction_10m, wind_direction_80m, wind_direction_120m, wind_direction_180m,
-                        wind_gusts_10m, raw_json_data
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        wind_gusts_10m
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT DO NOTHING;
                 """, (
                     source_id,
                     location_id,
                     hash_id,
-                    timestamps[i] if i < len(timestamps) else None,
+                    fc_times[i] if i < len(fc_times) else None,
                     temps[i] if i < len(temps) else None,
                     apparent_temps[i] if i < len(apparent_temps) else None,
                     precip_prob[i] if i < len(precip_prob) else None,
@@ -244,8 +244,7 @@ def insert_weather_data(source_id, location_id, hash_id, message_data):
                     wind_dir_80m[i] if i < len(wind_dir_80m) else None,
                     wind_dir_120m[i] if i < len(wind_dir_120m) else None,
                     wind_dir_180m[i] if i < len(wind_dir_180m) else None,
-                    wind_gusts_10m[i] if i < len(wind_gusts_10m) else None,
-                    json.dumps(message_data)  # Store full message as backup
+                    wind_gusts_10m[i] if i < len(wind_gusts_10m) else None
                 ))
             conn.commit()
             logger.info(f"Successfully inserted {num_records} weather readings")
@@ -501,9 +500,9 @@ def get_weather_data(location_id):
     columns = None
     try:
         cur.execute("""
-        SELECT wr.temperature_2m, wr.apparent_temperature, wr.precipitation_probability, wr.precipitation, wr.pressure_msl, wr.surface_pressure,
+        SELECT s.url, wr.temperature_2m, wr.apparent_temperature, wr.precipitation_probability, wr.precipitation, wr.pressure_msl, wr.surface_pressure,
         wr.visibility, wr.wind_speed_10m, wr.wind_speed_80m, wr.wind_speed_120m, wr.wind_speed_180m, wr.wind_direction_10m, wr.wind_direction_80m, 
-        wr.wind_direction_120m, wr.wind_direction_180m, wr.wind_gusts_10m, l.grid, s.url
+        wr.wind_direction_120m, wr.wind_direction_180m, wr.wind_gusts_10m, wr.fc_times
         FROM weather_readings wr
         JOIN locations l ON wr.location_id = l.location_id
         JOIN sources s ON wr.source_id = s.source_id
@@ -527,13 +526,12 @@ def get_wave_data(location_id):
 
     try:
         cur.execute("""
-        SELECT wr.wave_height, wr.wave_direction, wr.wave_period,
+        SELECT s.url, wr.wave_height, wr.wave_direction, wr.wave_period,
         wr.wind_wave_peak_period, wr.wind_wave_height, wr.wind_wave_direction, wr.wind_wave_period,
         wr.swell_wave_height, wr.swell_wave_direction, wr.swell_wave_period, wr.swell_wave_peak_period,
         wr.secondary_swell_wave_height, wr.secondary_swell_wave_period, wr.secondary_swell_wave_direction,
         wr.tertiary_swell_wave_height, wr.tertiary_swell_wave_period, wr.tertiary_swell_wave_direction,
-        wr.sea_surface_temperature, wr.ocean_current_velocity, wr.ocean_current_direction, wr.sea_level_height_msl,
-        l.grid, s.url
+        wr.sea_surface_temperature, wr.ocean_current_velocity, wr.ocean_current_direction, wr.sea_level_height_msl
         FROM wave_readings wr
         JOIN locations l ON wr.location_id = l.location_id       
         JOIN sources s ON wr.source_id = s.source_id
@@ -830,7 +828,7 @@ def check_pending_requests(request_id):
     weather = request.get('weather')
     logger.info(f'wave and weather: {weather}, {wave}')
     if wave and weather:
-        handle_existing_location(grid, prompt, request)
+        handle_existing_location(grid, prompt, request_id)
         with pending_request_lock:
             del pending_requests[request_id]
             logger.info(f"++++++++++++++++++ Pending request deleted: {request_id}. +++++++++++++++++++++++")
@@ -889,7 +887,12 @@ def build_rag_dataset(grid):
     if location_id is None:
         logger.warning(f"No location found for grid '{grid}'")
         return []
+    
+    metadata = []
+    metadata.append({
+        'grid': grid,
 
+    })
     results, columns = get_weather_data(location_id)
     weather_data = []
     for row in results:
@@ -904,7 +907,7 @@ def build_rag_dataset(grid):
         wave_dict = dict(zip(wave_columns, row_data))
         wave_data.append(wave_dict)
 
-    combined_data = weather_data + wave_data
+    combined_data = metadata + weather_data + wave_data
 
     if not combined_data:
         print(f"No records found matching '{grid}'.")

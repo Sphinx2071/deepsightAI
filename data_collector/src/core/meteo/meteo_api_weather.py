@@ -92,7 +92,8 @@ class Meteo_api_weather(BaseScraper):
 			data['url']=self.url
 			data['grid'] = self.grid
 			data['timestamp'] =  datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')
-			data['date'] = self.date_range.strftime('%Y-%m-%dT%H:%M:%SZ').tolist()
+			data['fc_times'] = self.date_range.strftime('%Y-%m-%dT%H:%M:%SZ').tolist()
+			self.logger.info(f'times array:\n{data["fc_times"]}')
 
 			request_id = self.curr_request
 			if request_id:
